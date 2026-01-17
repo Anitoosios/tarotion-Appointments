@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>المحاكاة الفلكية 2026 - واجهة سينمائية</title>
+    <style>
+        :root { 
+            --gold: #ffcc33; 
+            --glass: rgba(10, 10, 15, 0.8); 
+            --border: rgba(255, 204, 51, 0.3); 
+        }
+
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; color: white; }
+
+        /* القائمة الجانبية المطورة القابلة للاختباء */
+        #gui { 
+            position: fixed; top: 0; right: 0; width: 320px; height: 100vh;
+            background: var(--glass); backdrop-filter: blur(25px);
+            border-left: 1px solid var(--border); z-index: 1000;
+            transition: transform 0.6s cubic-bezier(0.19, 1, 0.22, 1);
+            display: flex; flex-direction: column; padding: 30px 20px; box-sizing: border-box;
+            box-shadow: -10px 0 30px rgba(0,0,0,0.5);
+        }
+
+        /* حالة الإخفاء */
+        #gui.hidden { transform: translateX(100%); }
+
+        /* زر التبديل (Toggle) الأنيق */
+        #toggle-gui {
+            position: fixed; top: 25px; right: 340px; 
+            background: var(--glass); color: var(--gold); border: 1px solid var(--border);
+            padding: 12px 18px; border-radius: 12px; cursor: pointer;
+            backdrop-filter: blur(10px); transition: 0.5s; z-index: 1001;
+            font-weight: bold; font-size: 14px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+
+        /* تحريك الزر عند اختفاء القائمة */
+        #gui.hidden + #toggle-gui { right: 25px; }
+
+        h2 { color: var(--gold); font-size: 18px; text-align: center; margin: 0 0 20px; border-bottom: 1px solid var(--border); padding-bottom: 15px; letter-spacing: 1px; }
+
+        .control-group { background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; margin-bottom: 20px; }
+        .section-label { font-size: 11px; color: #aaa; margin-bottom: 8px; display: block; text-transform: uppercase; letter-spacing: 1px; }
+
+        #planetary-list { flex-grow: 1; overflow-y: auto; padding-right: 5px; }
+        #planetary-list::-webkit-scrollbar { width: 3px; }
+        #planetary-list::-webkit-scrollbar-thumb { background: var(--gold); border-radius: 10px; }
+
+        button { 
+            background: rgba(255, 255, 255, 0.03); color: #efefef; border: 1px solid rgba(255,255,255,0.1); 
+            padding: 12px 15px; cursor: pointer; border-radius: 10px; text-align: right; font-size: 13px; 
+            width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; transition: 0.3s;
+        }
+
+        button:hover { background: rgba(255, 204, 51, 0.1); border-color: var(--gold); transform: translateX(-5px); }
+
+        .active-target { border-color: var(--gold) !important; background: rgba(255, 204, 51, 0.2) !important; color: var(--gold); font-weight: bold; }
+
+        .moon-list { margin-right: 15px; border-right: 1px dashed var(--border); padding-right: 10px; display: none; margin-bottom: 10px; }
+        .planet-item:hover .moon-list { display: block; animation: fadeIn 0.3s ease; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+
+        #status-display { position: fixed; bottom: 30px; left: 30px; background: var(--glass); padding: 15px 25px; border-radius: 15px; border-left: 4px solid var(--gold); font-size: 14px; backdrop-filter: blur(10px); z-index: 100; pointer-events: none; }
+        
+        .exit-btn { background: rgba(255, 0, 0, 0.15) !important; color: #ff9999 !important; border: 1px solid rgba(255,0,0,0.3) !important; margin-top: auto; justify-content: center !important; font-weight: bold; }
+        .exit-btn:hover { background: rgba(255, 0, 0, 0.3) !important; }
+    </style>
+</head>
+<body>
+
+    <div id="gui">
+        <h2>المستكشف الكوني 2026</h2>
+        
+        <div class="control-group">
+            <span class="section-label">سرعة الزمن الفلكي</span>
+            <input type="range" id="speedRange" min="0" max="15" step="0.1" value="1" style="width:100%; accent-color:var(--gold);">
+        </div>
+
+        <button onclick="focusTarget('sun', this)" class="active-target">☀️ الشمس (المركز)</button>
+        
+        <span class="section-label">النظام الكوكبي والأقمار</span>
+        <div id="planetary-list"></div>
+
+        <button onclick="freeFlight()" class="exit-btn">🕊️ وضع التحليق الحر</button>
+    </div>
+
+    <button id="toggle-gui" onclick="toggleMenu()">✕ إغلاق</button>
+
+    <div id="status-display">المنظور الحالي: <span id="current" style="color:var(--gold); font-weight:bold;">الشمس</span></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        // دالة إخفاء وإظهار القائمة
+        function toggleMenu() {
+            const gui = document.getElementById('gui');
+            const btn = document.getElementById('toggle-gui');
+            const isHidden = gui.classList.toggle('hidden');
+            btn.innerHTML = isHidden ? "☰ القائمة" : "✕ إغلاق";
+        }
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(25, window.innerWidth / window.innerHeight, 1000, 1000000000);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        let targetObj = null, simSpeed = 1.0;
+        document.getElementById('speedRange').oninput = (e) => simSpeed = parseFloat(e.target.value);
+
+        const loader = new THREE.TextureLoader();
+        const texPath = "https://threejs.org/examples/textures/planets/";
+
+        // النجوم
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = new Float32Array(80000 * 3);
+        for(let i=0; i<240000; i++) starPos[i] = (Math.random()-0.5)*2500000000;
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 18000 })));
+
+        // الشمس
+        const sunGroup = new THREE.Group();
+        const sunMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(3000000, 128, 128),
+            new THREE.MeshBasicMaterial({ map: loader.load('https://threejs.org/examples/textures/lava/lavatile.jpg'), color: 0xffcc33 })
+        );
+        sunMesh.userData = { name: "الشمس", size: 3000000 };
+        sunGroup.add(sunMesh);
+        const sunLight = new THREE.PointLight(0xffffff, 8, 0);
+        sunLight.decay = 0;
+        sunGroup.add(sunLight);
+        scene.add(sunGroup);
+        targetObj = sunMesh;
+
+        // نفس بيانات الكواكب من الكود المصدر
+        const planetsData = [
+            { name: "عطارد", id: "Mercury", size: 80000, dist: 12000000, speed: 0.007, tex: 'moon_1024.jpg', color: 0x8C7853, moons: [] },
+            { name: "الزهرة", id: "Venus", size: 190000, dist: 22000000, speed: 0.005, tex: 'mars_1024.jpg', color: 0xFFC649, moons: [] },
+            { name: "الأرض", id: "Earth", size: 200000, dist: 35000000, speed: 0.004, tex: 'earth_atmos_2048.jpg', color: 0x2233FF, moons: [{name: "القمر", size: 50000, dist: 1800000, speed: 0.015}] },
+            { name: "المريخ", id: "Mars", size: 110000, dist: 48000000, speed: 0.003, tex: 'mars_1024.jpg', color: 0xFF5522, moons: [{name: "فوبوس", size: 18000, dist: 600000, speed: 0.03}, {name: "ديموس", size: 15000, dist: 1000000, speed: 0.025}] },
+            { name: "المشتري", id: "Jupiter", size: 1400000, dist: 80000000, speed: 0.0012, tex: 'jupiter.jpg', color: 0xFFA500, moons: [{name: "أيو", size: 65000, dist: 2800000, speed: 0.02}, {name: "أوروبا", size: 60000, dist: 3500000, speed: 0.016}, {name: "غانيميد", size: 85000, dist: 4500000, speed: 0.012}] },
+            { name: "زحل", id: "Saturn", size: 1200000, dist: 120000000, speed: 0.0009, tex: 'jupiter.jpg', color: 0xEEDDA0, rings: [{in: 1.3, out: 2.5, op: 0.8, color: 0xD4B483}], moons: [{name: "تيتان", size: 150000, dist: 8200000, speed: 0.008}, {name: "ميماس", size: 45000, dist: 3100000, speed: 0.025}] },
+            { name: "أورانوس", id: "Uranus", size: 600000, dist: 170000000, speed: 0.0006, tex: 'moon_1024.jpg', color: 0x66FFFF, isUranus: true, rings: [{in: 1.5, out: 1.6, op: 0.4, color: 0x7799aa}], moons: [{name: "ميراندا", size: 35000, dist: 2200000, speed: 0.018}] },
+            { name: "نبتون", id: "Neptune", size: 580000, dist: 220000000, speed: 0.0005, tex: 'moon_1024.jpg', color: 0x3355FF, moons: [{name: "تريتون", size: 80000, dist: 3500000, speed: -0.011}] },
+            { name: "بلوتو", id: "Pluto", size: 50000, dist: 270000000, speed: 0.00025, tex: 'moon_1024.jpg', color: 0xFFE4C4, moons: [{name: "شارون", size: 28000, dist: 800000, speed: 0.02}] }
+        ];
+
+        const planets = [];
+        const planetaryList = document.getElementById('planetary-list');
+
+        planetsData.forEach(d => {
+            const group = new THREE.Group();
+            group.userData = { angle: Math.random() * 6 };
+            
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(d.size, 96, 96),
+                new THREE.MeshStandardMaterial({ map: loader.load(texPath + d.tex), color: d.color, emissive: d.color, emissiveIntensity: 0.1 })
+            );
+            mesh.userData = { name: d.name, size: d.size };
+            group.add(mesh);
+
+            if(d.rings) {
+                d.rings.forEach(r => {
+                    const ring = new THREE.Mesh(new THREE.RingGeometry(d.size * r.in, d.size * r.out, 128), new THREE.MeshStandardMaterial({ color: r.color, side: THREE.DoubleSide, transparent: true, opacity: r.op }));
+                    ring.rotation.x = d.isUranus ? 0 : Math.PI/2;
+                    mesh.add(ring);
+                });
+            }
+
+            // واجهة القائمة
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'planet-item';
+            const btn = document.createElement('button');
+            btn.innerHTML = `<span>${d.name}</span> <span style="width:10px; height:10px; background:#${d.color.toString(16)}; border-radius:50%"></span>`;
+            btn.onclick = () => focusTarget(d.name, btn);
+            itemDiv.appendChild(btn);
+
+            const moonList = document.createElement('div');
+            moonList.className = 'moon-list';
+            const moonObjs = [];
+
+            d.moons.forEach(m => {
+                const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(m.size, 48, 48), new THREE.MeshStandardMaterial({ color: 0xaaaaaa }));
+                moonMesh.userData = { name: m.name, size: m.size, angle: Math.random() * 6, dist: m.dist, speed: m.speed };
+                group.add(moonMesh);
+                moonObjs.push(moonMesh);
+
+                const mBtn = document.createElement('button');
+                mBtn.innerHTML = `🌙 ${m.name}`;
+                mBtn.onclick = (e) => { e.stopPropagation(); focusTarget(m.name, mBtn); };
+                moonList.appendChild(mBtn);
+            });
+
+            itemDiv.appendChild(moonList);
+            planetaryList.appendChild(itemDiv);
+            scene.add(group);
+            planets.push({ group, mesh, d, moonObjs });
+        });
+
+        window.focusTarget = (name, btn) => {
+            document.querySelectorAll('button').forEach(b => b.classList.remove('active-target'));
+            if(btn) btn.classList.add('active-target');
+            
+            let found = (name === 'الشمس') ? sunMesh : null;
+            if(!found) {
+                planets.forEach(p => {
+                    if(p.d.name === name) found = p.mesh;
+                    p.moonObjs.forEach(m => { if(m.userData.name === name) found = m; });
+                });
+            }
+            if(found) {
+                targetObj = found;
+                const wp = new THREE.Vector3(); found.getWorldPosition(wp);
+                camera.position.set(wp.x + found.userData.size * 6, wp.y + 15000, wp.z + found.userData.size * 6);
+                document.getElementById('current').innerText = name;
+                // إخفاء القائمة تلقائياً عند الاختيار للاستمتاع بالمشهد
+                if(window.innerWidth < 1000) toggleMenu();
+            }
+        };
+
+        window.freeFlight = () => { targetObj = null; document.getElementById('current').innerText = "تحليق حر"; };
+
+        function animate() {
+            requestAnimationFrame(animate);
+            sunGroup.position.z -= (10000 * simSpeed);
+
+            planets.forEach(p => {
+                p.group.position.z = sunGroup.position.z + p.d.dist;
+                p.group.userData.angle += (p.d.speed * simSpeed * 0.1);
+                p.group.position.x = Math.cos(p.group.userData.angle) * (p.d.dist * 0.2);
+                p.group.position.y = Math.sin(p.group.userData.angle) * (p.data?.dist * 0.2 || p.d.dist * 0.2);
+                p.mesh.rotation.y += 0.005 * simSpeed;
+                p.moonObjs.forEach(m => {
+                    m.userData.angle += (m.userData.speed * simSpeed * 0.2);
+                    m.position.set(Math.cos(m.userData.angle) * m.userData.dist, 0, Math.sin(m.userData.angle) * m.userData.dist);
+                });
+            });
+
+            if (targetObj) {
+                const wp = new THREE.Vector3();
+                targetObj.getWorldPosition(wp);
+                controls.target.lerp(wp, 0.1);
+            }
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
